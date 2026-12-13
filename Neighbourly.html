@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Neighbourly</title>
+<meta name="claude:search" content="A WhatsApp-style chat app with group chats and a community alerts feed. People create groups, send messages, and post local alerts such as power cuts, water outages, crime, road problems and lost pets, which neighbours can confirm or mark resolved. Green chat look, works on phones.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#efeae2;--panel:#fff;--text:#111b21;--mut:#667781;--g:#008069;--bub:#d9fdd3;--oth:#fff;--line:#e9edef;--warn:#d93025;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b141a;--panel:#111b21;--text:#e9edef;--mut:#8696a0;--g:#00a884;--bub:#005c4b;--oth:#202c33;--line:#222d34}}
+:root[data-theme="dark"]{--bg:#0b141a;--panel:#111b21;--text:#e9edef;--mut:#8696a0;--g:#00a884;--bub:#005c4b;--oth:#202c33;--line:#222d34}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{display:flex;flex-direction:column;height:100%;max-width:640px;margin:0 auto;background:var(--panel)}
+header{background:var(--g);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+header button{background:none;border:0;color:#fff;font-size:22px;padding:0 6px;cursor:pointer}
+.tabs{display:flex;background:var(--g)}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:#ffffffb3;padding:10px;font-weight:600;font-size:14px;cursor:pointer}
+.tabs button.on{color:#fff;border-color:#fff}
+main{flex:1;overflow-y:auto;min-height:0}
+.row{display:flex;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.av{width:44px;height:44px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.row .t{font-weight:600}.row .s{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>div:nth-child(2){min-width:0;flex:1}
+.bar{display:flex;gap:8px;padding:10px;background:var(--panel);border-top:1px solid var(--line)}
+input,select{flex:1;min-width:0;padding:10px 12px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+.btn{background:var(--g);color:#fff;border:0;border-radius:20px;padding:10px 16px;font-weight:600;cursor:pointer;font:inherit;font-weight:600}
+.btn.o{background:none;color:var(--g);border:1px solid var(--g);padding:6px 12px;font-size:13px}
+#msgs{background:var(--bg);padding:10px;display:flex;flex-direction:column;gap:4px}
+.m{max-width:78%;padding:6px 9px;border-radius:8px;background:var(--oth);word-wrap:break-word;align-self:flex-start}
+.m.me{background:var(--bub);align-self:flex-end}
+.m b{display:block;font-size:12px;color:var(--g)}
+.m i{display:block;font-style:normal;font-size:11px;color:var(--mut);text-align:right}
+.card{margin:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.card.res{opacity:.55}.card .h{font-weight:700}.card .s{color:var(--mut);font-size:13px;margin:2px 0 8px}
+.form{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.form input,.form select{border-radius:10px}
+.empty{padding:30px 20px;text-align:center;color:var(--mut)}
+.acts{display:flex;gap:8px;align-items:center;font-size:13px}
+</style></head>
+<body><div id="app"></div>
+<script>
+const A=document.getElementById('app');
+let db=null,user=null,me=null,tab='chats',cur=null,sub=null,names={},ready=false,failed=false;
+const TYPES={power:'💡 Power',water:'💧 Water',crime:'🚨 Crime',road:'🚧 Road',pet:'🐾 Lost pet',other:'📢 Other'};
+function h(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function clock(ts){const d=new Date(ts);return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')}
+function ago(ts){const m=Math.floor((Date.now()-ts)/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago'}
+async function resolve(ids){const need=[...new Set(ids)].filter(i=>i&&!(i in names));if(!need.length||!user)return;
+ try{const p=await user.profiles(need);need.forEach(i=>names[i]=(p[i]&&p[i].name)||'Someone')}catch(e){need.forEach(i=>names[i]='Someone')}}
+function stop(){if(sub){sub();sub=null}}
+function shell(title,back){A.textContent='';const hd=h('header');
+ if(back){const b=h('button','','←');b.onclick=()=>{stop();cur=null;show()};hd.append(b)}
+ hd.append(h('span','',title));A.append(hd);return hd}
+function tabs(){const t=h('div','tabs');[['chats','Chats'],['alerts','Community alerts']].forEach(([k,l])=>{
+ const b=h('button',tab===k?'on':'',l);b.onclick=()=>{stop();tab=k;show()};t.append(b)});A.append(t)}
+function show(){
+ if(failed||(ready&&!db)){shell('Neighbourly');const e=h('div','empty','Chat needs a signed-in claude.ai viewer. Open this page while signed in to use it.');A.append(e);return}
+ if(!ready){shell('Neighbourly');A.append(h('div','empty','Loading…'));return}
+ if(cur)return chatView();
+ shell('Neighbourly');tabs();tab==='chats'?chatList():alertList()}
+/* ---------- chats ---------- */
+function chatList(){
+ const main=h('main');A.append(main);
+ const f=h('div','form');const inp=h('input');inp.placeholder='New group name';inp.maxLength=40;
+ const b=h('button','btn','Create group');
+ b.onclick=async()=>{const n=inp.value.trim();if(!n)return;inp.value='';
+  try{await db.collection('chats').add({name:n,by:me.id,ts:Date.now(),last:'Group created'})}catch(e){}};
+ const r=h('div');r.style.display='flex';r.style.gap='8px';r.append(inp,b);f.append(r);
+ const list=h('div');main.append(f,list);
+ sub=db.collection('chats').orderBy('ts','desc').limit(50).onSnapshot(s=>{
+  list.textContent='';
+  if(s.empty){list.append(h('div','empty','No chats yet. Create the first group above.'));return}
+  s.docs.forEach(d=>{const c=d.data();const row=h('div','row');
+   row.append(h('div','av',(c.name||'?')[0].toUpperCase()));
+   const m=h('div');m.append(h('div','t',c.name),h('div','s',c.last||''));
+   row.append(m,h('div','s',clock(c.ts)));
+   row.onclick=()=>{stop();cur={id:d.id,name:c.name};show()};list.append(row)})},
+  ()=>{list.textContent='Could not load chats.'})}
+function chatView(){
+ shell(cur.name,true);
+ const main=h('main');main.id='msgs';main.style.display='flex';main.style.flexDirection='column';main.style.gap='4px';main.style.padding='10px';main.style.background='var(--bg)';
+ A.append(main);
+ const bar=h('div','bar');const inp=h('input');inp.placeholder='Type a message';inp.maxLength=1000;
+ const b=h('button','btn','Send');
+ const send=async()=>{const t=inp.value.trim();if(!t)return;inp.value='';
+  try{await db.collection('chats/'+cur.id+'/messages').add({uid:me.id,text:t,ts:Date.now()});
+   await db.doc('chats/'+cur.id).update({last:t.slice(0,60),ts:Date.now()})}catch(e){}};
+ b.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
+ bar.append(inp,b);A.append(bar);
+ sub=db.collection('chats/'+cur.id+'/messages').orderBy('ts','asc').limit(200).onSnapshot(async s=>{
+  await resolve(s.docs.map(d=>d.data().uid));
+  const near=main.scrollHeight-main.scrollTop-main.clientHeight<80;main.textContent='';
+  if(s.empty)main.append(h('div','empty','No messages yet. Say hello 👋'));
+  s.docs.forEach(d=>{const x=d.data();const mine=x.uid===me.id;const m=h('div','m'+(mine?' me':''));
+   if(!mine)m.append(h('b','',names[x.uid]||'Someone'));
+   m.append(h('span','',x.text),h('i','',clock(x.ts)));main.append(m)});
+  if(near||s.size<2)main.scrollTop=main.scrollHeight},
+  ()=>{main.textContent='Could not load messages.'})}
+/* ---------- alerts ---------- */
+function alertList(){
+ const main=h('main');A.append(main);
+ const f=h('div','form');const sel=h('select');
+ Object.entries(TYPES).forEach(([k,v])=>{const o=h('option','',v);o.value=k;sel.append(o)});
+ const t=h('input');t.placeholder='What is happening?';t.maxLength=200;
+ const l=h('input');l.placeholder='Where? (street or area)';l.maxLength=80;
+ const b=h('button','btn','Post alert');
+ b.onclick=async()=>{const x=t.value.trim();if(!x)return;t.value='';
+  try{await db.collection('alerts').add({type:sel.value,text:x,loc:l.value.trim(),by:me.id,ts:Date.now(),confirms:[me.id],resolved:false})}catch(e){}};
+ f.append(sel,t,l,b);const list=h('div');main.append(f,list);
+ sub=db.collection('alerts').orderBy('ts','desc').limit(50).onSnapshot(async s=>{
+  await resolve(s.docs.map(d=>d.data().by));list.textContent='';
+  if(s.empty){list.append(h('div','empty','No alerts nearby. Post the first one above.'));return}
+  s.docs.forEach(d=>{const a=d.data(),c=h('div','card'+(a.resolved?' res':''));
+   c.append(h('div','h',TYPES[a.type]||TYPES.other),h('div','',a.text));
+   c.append(h('div','s',(a.loc?'📍 '+a.loc+' · ':'')+(names[a.by]||'Someone')+' · '+ago(a.ts)));
+   const ac=h('div','acts');const cf=a.confirms||[];
+   ac.append(h('span','',(a.resolved?'✅ Resolved · ':'')+'✔ '+cf.length+' confirmed'));
+   if(!a.resolved){
+    if(!cf.includes(me.id)){const x=h('button','btn o','Confirm');x.onclick=()=>db.doc('alerts/'+d.id).update({confirms:[...cf,me.id]});ac.append(x)}
+    const r=h('button','btn o','Mark resolved');r.onclick=()=>db.doc('alerts/'+d.id).update({resolved:true});ac.append(r)}
+   c.append(ac);list.append(c)})},
+  ()=>{list.textContent='Could not load alerts.'})}
+/* ---------- start ---------- */
+show();
+setTimeout(()=>{if(!ready){failed=true;show()}},10000);
+(async()=>{try{db=await claude.use('db');user=await claude.use('user');if(db&&user){me=await user.me();if(!me||!me.id)db=null}}catch(e){db=null}
+ if(!failed||db){failed=false;ready=true;show()}})();
+</script></body></html>
