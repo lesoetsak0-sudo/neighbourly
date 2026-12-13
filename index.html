@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Neighbourly</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#008069">
+<style>
+:root{--bg:#efeae2;--panel:#fff;--text:#111b21;--mut:#667781;--g:#008069;--bub:#d9fdd3;--oth:#fff;--line:#e9edef}
+@media (prefers-color-scheme:dark){:root{--bg:#0b141a;--panel:#111b21;--text:#e9edef;--mut:#8696a0;--g:#00a884;--bub:#005c4b;--oth:#202c33;--line:#222d34}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{display:flex;flex-direction:column;height:100%;max-width:640px;margin:0 auto;background:var(--panel)}
+header{background:var(--g);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+header span{flex:1}
+header button{background:none;border:0;color:#fff;font-size:14px;padding:4px 6px;cursor:pointer}
+header button.back{font-size:22px}
+.tabs{display:flex;background:var(--g)}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:#ffffffb3;padding:10px;font-weight:600;font-size:14px;cursor:pointer}
+.tabs button.on{color:#fff;border-color:#fff}
+main{flex:1;overflow-y:auto;min-height:0}
+.row{display:flex;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.av{width:44px;height:44px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.row .t{font-weight:600}.row .s{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>div:nth-child(2){min-width:0;flex:1}
+.bar{display:flex;gap:8px;padding:10px;background:var(--panel);border-top:1px solid var(--line)}
+input,select{flex:1;min-width:0;padding:10px 12px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+.btn{background:var(--g);color:#fff;border:0;border-radius:20px;padding:10px 16px;cursor:pointer;font:inherit;font-weight:600}
+.btn.o{background:none;color:var(--g);border:1px solid var(--g);padding:6px 12px;font-size:13px}
+#msgs{background:var(--bg);padding:10px;display:flex;flex-direction:column;gap:4px}
+.m{max-width:78%;padding:6px 9px;border-radius:8px;background:var(--oth);word-wrap:break-word;align-self:flex-start}
+.m.me{background:var(--bub);align-self:flex-end}
+.m b{display:block;font-size:12px;color:var(--g)}
+.m i{display:block;font-style:normal;font-size:11px;color:var(--mut);text-align:right}
+.card{margin:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.card.res{opacity:.55}.card .h{font-weight:700}.card .s{color:var(--mut);font-size:13px;margin:2px 0 8px}
+.form{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.form input,.form select{border-radius:10px;flex:none}
+.empty{padding:30px 20px;text-align:center;color:var(--mut)}
+.err{color:#d93025;font-size:13px}
+.acts{display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap}
+</style></head>
+<body><div id="app"></div>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import{getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged,updateProfile}from"https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import{getFirestore,collection,addDoc,doc,updateDoc,query,orderBy,limit,onSnapshot,arrayUnion}from"https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+const app=initializeApp({apiKey:"AIzaSyC49bTvIgPPJEYVnNX1DbVfCGIS0C-JaLI",authDomain:"neighbourly-a8ca4.firebaseapp.com",projectId:"neighbourly-a8ca4",storageBucket:"neighbourly-a8ca4.firebasestorage.app",messagingSenderId:"543284725022",appId:"1:543284725022:web:8dbbfc72c2c3503bab750f"});
+const auth=getAuth(app),db=getFirestore(app);
+const A=document.getElementById('app');
+let me,tab='chats',cur=null,sub=null,authMsg='';
+const TYPES={power:'💡 Power',water:'💧 Water',crime:'🚨 Crime',road:'🚧 Road',pet:'🐾 Lost pet',other:'📢 Other'};
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const clock=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago'};
+const stop=()=>{if(sub){sub();sub=null}};
+const uname=()=>me.displayName||me.email.split('@')[0];
+onAuthStateChanged(auth,u=>{me=u;stop();cur=null;show()});
+function shell(title,back,out){A.textContent='';const hd=h('header');
+ if(back){const b=h('button','back','←');b.onclick=()=>{stop();cur=null;show()};hd.append(b)}
+ hd.append(h('span','',title));
+ if(out){const o=h('button','','Sign out');o.onclick=()=>signOut(auth);hd.append(o)}
+ A.append(hd)}
+function show(){
+ if(me===undefined){shell('Neighbourly');A.append(h('div','empty','Loading…'));return}
+ if(!me)return authView();
+ if(cur)return chatView();
+ shell('Neighbourly',false,true);
+ const t=h('div','tabs');[['chats','Chats'],['alerts','Community alerts']].forEach(([k,l])=>{
+  const b=h('button',tab===k?'on':'',l);b.onclick=()=>{stop();tab=k;show()};t.append(b)});A.append(t);
+ tab==='chats'?chatList():alertList()}
+/* ---------- sign in ---------- */
+function authView(){
+ shell('Neighbourly');const f=h('div','form');
+ const n=h('input');n.placeholder='Your name (for sign up)';
+ const e=h('input');e.type='email';e.placeholder='Email';
+ const p=h('input');p.type='password';p.placeholder='Password (6+ characters)';
+ const m=h('div','err',authMsg);
+ const si=h('button','btn','Sign in'),su=h('button','btn o','Create account');
+ const go=async fn=>{authMsg='';m.textContent='';try{await fn()}catch(x){authMsg=({'auth/invalid-credential':'Wrong email or password.','auth/email-already-in-use':'That email already has an account.','auth/weak-password':'Password needs 6+ characters.','auth/invalid-email':'Check your email address.'})[x.code]||'Something went wrong. Try again.';m.textContent=authMsg}};
+ si.onclick=()=>go(()=>signInWithEmailAndPassword(auth,e.value.trim(),p.value));
+ su.onclick=()=>go(async()=>{if(!n.value.trim())throw{code:'x'};const c=await createUserWithEmailAndPassword(auth,e.value.trim(),p.value);await updateProfile(c.user,{displayName:n.value.trim()});me=auth.currentUser});
+ f.append(h('div','empty','Chat with your community and share local alerts.'),n,e,p,m,si,su);A.append(f)}
+/* ---------- chats ---------- */
+function chatList(){
+ const main=h('main');A.append(main);
+ const f=h('div','form'),inp=h('input'),b=h('button','btn','Create group');
+ inp.placeholder='New group name';inp.maxLength=40;
+ b.onclick=async()=>{const n=inp.value.trim();if(!n)return;inp.value='';
+  try{await addDoc(collection(db,'chats'),{name:n,by:me.uid,ts:Date.now(),last:'Group created'})}catch(e){}};
+ f.append(inp,b);const list=h('div');main.append(f,list);
+ sub=onSnapshot(query(collection(db,'chats'),orderBy('ts','desc'),limit(50)),s=>{
+  list.textContent='';
+  if(s.empty){list.append(h('div','empty','No chats yet. Create the first group above.'));return}
+  s.docs.forEach(d=>{const c=d.data(),row=h('div','row');
+   row.append(h('div','av',(c.name||'?')[0].toUpperCase()));
+   const m=h('div');m.append(h('div','t',c.name),h('div','s',c.last||''));
+   row.append(m,h('div','s',clock(c.ts)));
+   row.onclick=()=>{stop();cur={id:d.id,name:c.name};show()};list.append(row)})},
+  ()=>{list.textContent='Could not load chats.'})}
+function chatView(){
+ shell(cur.name,true);
+ const main=h('main');main.id='msgs';A.append(main);
+ const bar=h('div','bar'),inp=h('input'),b=h('button','btn','Send');
+ inp.placeholder='Type a message';inp.maxLength=1000;
+ const send=async()=>{const t=inp.value.trim();if(!t)return;inp.value='';
+  try{await addDoc(collection(db,'chats',cur.id,'messages'),{uid:me.uid,name:uname(),text:t,ts:Date.now()});
+   await updateDoc(doc(db,'chats',cur.id),{last:t.slice(0,60),ts:Date.now()})}catch(e){}};
+ b.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
+ bar.append(inp,b);A.append(bar);
+ sub=onSnapshot(query(collection(db,'chats',cur.id,'messages'),orderBy('ts','asc'),limit(200)),s=>{
+  const near=main.scrollHeight-main.scrollTop-main.clientHeight<80;main.textContent='';
+  if(s.empty)main.append(h('div','empty','No messages yet. Say hello 👋'));
+  s.docs.forEach(d=>{const x=d.data(),mine=x.uid===me.uid,m=h('div','m'+(mine?' me':''));
+   if(!mine)m.append(h('b','',x.name||'Someone'));
+   m.append(h('span','',x.text),h('i','',clock(x.ts)));main.append(m)});
+  if(near||s.size<2)main.scrollTop=main.scrollHeight},
+  ()=>{main.textContent='Could not load messages.'})}
+/* ---------- alerts ---------- */
+function alertList(){
+ const main=h('main');A.append(main);
+ const f=h('div','form'),sel=h('select');
+ Object.entries(TYPES).forEach(([k,v])=>{const o=h('option','',v);o.value=k;sel.append(o)});
+ const t=h('input');t.placeholder='What is happening?';t.maxLength=200;
+ const l=h('input');l.placeholder='Where? (street or area)';l.maxLength=80;
+ const b=h('button','btn','Post alert');
+ b.onclick=async()=>{const x=t.value.trim();if(!x)return;t.value='';
+  try{await addDoc(collection(db,'alerts'),{type:sel.value,text:x,loc:l.value.trim(),by:me.uid,name:uname(),ts:Date.now(),confirms:[me.uid],resolved:false})}catch(e){}};
+ f.append(sel,t,l,b);const list=h('div');main.append(f,list);
+ sub=onSnapshot(query(collection(db,'alerts'),orderBy('ts','desc'),limit(50)),s=>{
+  list.textContent='';
+  if(s.empty){list.append(h('div','empty','No alerts nearby. Post the first one above.'));return}
+  s.docs.forEach(d=>{const a=d.data(),c=h('div','card'+(a.resolved?' res':''));
+   c.append(h('div','h',TYPES[a.type]||TYPES.other),h('div','',a.text));
+   c.append(h('div','s',(a.loc?'📍 '+a.loc+' · ':'')+(a.name||'Someone')+' · '+ago(a.ts)));
+   const ac=h('div','acts'),cf=a.confirms||[];
+   ac.append(h('span','',(a.resolved?'✅ Resolved · ':'')+'✔ '+cf.length+' confirmed'));
+   if(!a.resolved){
+    if(!cf.includes(me.uid)){const x=h('button','btn o','Confirm');x.onclick=()=>updateDoc(doc(db,'alerts',d.id),{confirms:arrayUnion(me.uid)});ac.append(x)}
+    const r=h('button','btn o','Mark resolved');r.onclick=()=>updateDoc(doc(db,'alerts',d.id),{resolved:true});ac.append(r)}
+   c.append(ac);list.append(c)})},
+  ()=>{list.textContent='Could not load alerts.'})}
+show();
+</script></body></html>
