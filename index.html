@@ -2,6 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><title>Neighbourly</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#008069">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#efeae2;--panel:#fff;--text:#111b21;--mut:#667781;--g:#008069;--bub:#d9fdd3;--oth:#fff;--line:#e9edef}
 @media (prefers-color-scheme:dark){:root{--bg:#0b141a;--panel:#111b21;--text:#e9edef;--mut:#8696a0;--g:#00a884;--bub:#005c4b;--oth:#202c33;--line:#222d34}}
@@ -139,4 +143,5 @@ function alertList(){
    c.append(ac);list.append(c)})},
   ()=>{list.textContent='Could not load alerts.'})}
 show();
+if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script></body></html>
